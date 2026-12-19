@@ -1,0 +1,681 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+  DELETED
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum MemberRole {
+  MEMBER
+  ADMIN
+  OWNER
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  AUDIO
+  SYSTEM
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum NotificationType {
+  NEW_MESSAGE
+  MENTION
+  GROUP_INVITE
+  GROUP_JOIN
+  MESSAGE_REACTION
+  MESSAGE_REPLY
+  DELIVERY_UPDATE
+  TRACKING_UPDATE
+  CONTACT_REQUEST
+  CONTACT_ACCEPTED
+  SYSTEM
+}
+
+enum TrackingStatus {
+  PENDING_CONSENT
+  ACTIVE
+  STOPPED
+  COMPLETED
+  DECLINED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  ASSIGNED
+  PICKED_UP
+  ON_THE_WAY
+  ARRIVED
+  DELIVERED
+  FAILED
+}
+
+enum TrackingEventType {
+  CREATED
+  CONSENT_GRANTED
+  CONSENT_DECLINED
+  STARTED
+  STOPPED
+  STATUS_CHANGED
+  GEOFENCE_ENTER
+  GEOFENCE_EXIT
+  SHARE_LINK_CREATED
+  SHARE_LINK_REVOKED
+  AUTO_STOPPED
+}
+
+enum VerificationType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  EMAIL_CHANGE
+}
+
+enum LastSeenVisibility {
+  EVERYONE
+  CONTACTS
+  NOBODY
+}
+
+enum ReportTarget {
+  MESSAGE
+  USER
+  CONVERSATION
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  INAPPROPRIATE
+  IMPERSONATION
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum ActivityType {
+  MESSAGE
+  GROUP_EVENT
+  USER_EVENT
+  DELIVERY
+  TRACKING
+  SYSTEM
+}
+
+// ───────────────────────── Auth & RBAC ─────────────────────────
+
+model Role {
+  id          String       @id @default(cuid())
+  name        String       @unique // SUPER_ADMIN | ADMIN | MODERATOR | STAFF | USER
+  description String?
+  permissions Permission[]
+  users       User[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  key         String   @unique // mis. "users:suspend"
+  description String?
+  roles       Role[]
+  createdAt   DateTime @default(now())
+}
+
+model User {
+  id              String     @id @default(cuid())
+  email           String     @unique
+  username        String     @unique
+  passwordHash    String
+  roleId          String
+  role            Role       @relation(fields: [roleId], references: [id])
+  status          UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?
+  lastSeenAt      DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  profile                Profile?
+  sessions               Session[]
+  verificationTokens     VerificationToken[]
+  notificationPreference NotificationPreference?
+  pushSubscriptions      PushSubscription[]
+
+  blocksMade     UserBlock[] @relation("Blocker")
+  blocksReceived UserBlock[] @relation("Blocked")
+
+  contacts         Contact[]        @relation("ContactOwner")
+  contactOf        Contact[]        @relation("ContactTarget")
+  requestsSent     ContactRequest[] @relation("RequestSender")
+  requestsReceived ContactRequest[] @relation("RequestReceiver")
+
+  conversationsCreated Conversation[]       @relation("ConversationCreator")
+  memberships          ConversationMember[]
+  messages             Message[]
+  reactions            MessageReaction[]
+  receipts             MessageReadReceipt[]
+  bookmarks            MessageBookmark[]
+
+  notifications Notification[]
+  activities    Activity[]     @relation("ActivityRecipient")
+  actedActivity Activity[]     @relation("ActivityActor")
+  activityReads ActivityRead[]
+
+  trackedSessions TrackingSession[] @relation("TrackedUser")
+  createdSessions TrackingSession[] @relation("SessionCreator")
+  trackingViewing TrackingViewer[]
+
+  auditLogs AuditLog[]
+
+  settings        UserSettings?
+  reportsMade     Report[]      @relation("ReportReporter")
+  reportsResolved Report[]      @relation("ReportResolver")
+  groupInvites    GroupInvite[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([deletedAt])
+}
+
+/// Pengaturan privasi & preferensi per pengguna. Baris dibuat lazily; tidak ada baris = nilai default.
+model UserSettings {
+  userId               String             @id
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastSeenVisibility   LastSeenVisibility @default(EVERYONE)
+  showOnline           Boolean            @default(true)
+  readReceipts         Boolean            @default(true)
+  allowContactRequests Boolean            @default(true)
+  language             String             @default("id")
+  timezone             String             @default("Asia/Jakarta")
+  updatedAt            DateTime           @updatedAt
+}
+
+model Profile {
+  userId      String   @id
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName String
+  avatarKey   String?
+  bio         String?
+  phone       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String    @unique
+  family           String // semua token turunan satu login berbagi family → deteksi reuse
+  userAgent        String?
+  ip               String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  lastUsedAt       DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([family])
+  @@index([expiresAt])
+}
+
+model VerificationToken {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      VerificationType
+  tokenHash String           @unique
+  // hanya untuk EMAIL_CHANGE: alamat baru yang menunggu konfirmasi
+  newEmail  String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, type])
+  @@index([expiresAt])
+}
+
+model UserBlock {
+  blockerId String
+  blockedId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+// ───────────────────────── Contacts ─────────────────────────
+
+model Contact {
+  id        String   @id @default(cuid())
+  ownerId   String
+  contactId String
+  owner     User     @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  contact   User     @relation("ContactTarget", fields: [contactId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, contactId])
+  @@index([contactId])
+}
+
+model ContactRequest {
+  id         String        @id @default(cuid())
+  senderId   String
+  receiverId String
+  sender     User          @relation("RequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User          @relation("RequestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  status     RequestStatus @default(PENDING)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status])
+}
+
+// ───────────────────────── Chat ─────────────────────────
+
+model Conversation {
+  id               String           @id @default(cuid())
+  type             ConversationType
+  // DM: "<idKecil>:<idBesar>" → mencegah DM ganda antara dua user yang sama
+  directKey        String?          @unique
+  name             String?
+  description      String?
+  avatarKey        String?
+  announcementOnly Boolean          @default(false)
+  membersCanInvite Boolean          @default(false)
+  createdById      String?
+  createdBy        User?            @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  lastMessageAt    DateTime         @default(now())
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+  invites  GroupInvite[]
+
+  @@index([type])
+  @@index([lastMessageAt])
+}
+
+model ConversationMember {
+  id             String       @id @default(cuid())
+  conversationId String
+  userId         String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           MemberRole   @default(MEMBER)
+  mutedUntil     DateTime?
+  archived       Boolean      @default(false)
+  pinnedAt       DateTime?
+  lastReadAt     DateTime?
+  draft          String?
+  joinedAt       DateTime     @default(now())
+  leftAt         DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([conversationId, userId])
+  @@index([userId, leftAt, archived])
+  @@index([conversationId, leftAt])
+}
+
+model Message {
+  id              String       @id @default(cuid())
+  conversationId  String
+  senderId        String?
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender          User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  type            MessageType  @default(TEXT)
+  content         String?
+  // kunci idempotensi dari klien → kirim ulang saat reconnect tidak membuat pesan ganda
+  clientId        String?
+  replyToId       String?
+  replyTo         Message?     @relation("Replies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies         Message[]    @relation("Replies")
+  forwardedFromId String?
+  editedAt        DateTime?
+  deletedAt       DateTime?
+  deletedById     String?
+  pinnedAt        DateTime?
+  pinnedById      String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  attachments MessageAttachment[]
+  reactions   MessageReaction[]
+  receipts    MessageReadReceipt[]
+  bookmarks   MessageBookmark[]
+
+  @@unique([senderId, clientId])
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([conversationId, pinnedAt])
+  @@index([senderId])
+  @@index([createdAt])
+}
+
+model MessageAttachment {
+  id         String   @id @default(cuid())
+  messageId  String
+  message    Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  key        String
+  fileName   String
+  mimeType   String
+  size       Int
+  width      Int?
+  height     Int?
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  @@index([messageId])
+  @@index([key])
+}
+
+model MessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+}
+
+model MessageReadReceipt {
+  id          String    @id @default(cuid())
+  messageId   String
+  userId      String
+  message     Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveredAt DateTime?
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId, deliveredAt])
+  @@index([userId, readAt])
+}
+
+model MessageBookmark {
+  userId    String
+  messageId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, messageId])
+  @@index([userId, createdAt])
+}
+
+// ───────────────────────── Notifications ─────────────────────────
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String?
+  data      Json?
+  readAt    DateTime?
+  deletedAt DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, deletedAt, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, readAt])
+}
+
+model NotificationPreference {
+  userId     String             @id
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inApp      Boolean            @default(true)
+  push       Boolean            @default(true)
+  sound      Boolean            @default(true)
+  soundName  String             @default("default")
+  mutedTypes NotificationType[]
+  updatedAt  DateTime           @updatedAt
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ───────────────────────── Live tracking ─────────────────────────
+
+model TrackingSession {
+  id              String         @id @default(cuid())
+  title           String
+  orderRef        String?
+  vehicleType     String?
+  // yang DILACAK. Hanya user ini yang boleh mengirim lokasi, dan hanya setelah consent.
+  trackedUserId   String
+  trackedUser     User           @relation("TrackedUser", fields: [trackedUserId], references: [id], onDelete: Cascade)
+  createdById     String
+  createdBy       User           @relation("SessionCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  status          TrackingStatus @default(PENDING_CONSENT)
+  deliveryStatus  DeliveryStatus @default(ASSIGNED)
+  consentAt       DateTime?
+  destLat         Float?
+  destLng         Float?
+  destRadiusM     Int            @default(100)
+  insideGeofence  Boolean        @default(false)
+  lastLat         Float?
+  lastLng         Float?
+  lastAccuracyM   Float?
+  lastSpeedMps    Float?
+  lastRecordedAt  DateTime?
+  distanceMeters  Float          @default(0)
+  shareTokenHash  String?        @unique
+  shareExpiresAt  DateTime?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  viewers   TrackingViewer[]
+  locations TrackingLocation[]
+  events    TrackingEvent[]
+  geofences TrackingGeofence[]
+
+  @@index([trackedUserId, status])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@index([status, lastRecordedAt])
+}
+
+model TrackingViewer {
+  sessionId String
+  userId    String
+  session   TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+
+  @@id([sessionId, userId])
+  @@index([userId])
+}
+
+model TrackingLocation {
+  id         String          @id @default(cuid())
+  sessionId  String
+  session    TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  lat        Float
+  lng        Float
+  accuracyM  Float?
+  speedMps   Float?
+  headingDeg Float?
+  recordedAt DateTime
+  createdAt  DateTime        @default(now())
+
+  @@index([sessionId, recordedAt(sort: Desc)])
+}
+
+model TrackingEvent {
+  id        String            @id @default(cuid())
+  sessionId String
+  session   TrackingSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type      TrackingEventType
+  message   String?
+  data      Json?
+  createdAt DateTime          @default(now())
+
+  @@index([sessionId, createdAt(sort: Desc)])
+}
+
+// ───────────────────────── Activity, audit, settings ─────────────────────────
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType
+  message     String
+  // null = pengumuman global yang terlihat semua user
+  recipientId String?
+  recipient   User?        @relation("ActivityRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actorId     String?
+  actor       User?        @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  data        Json?
+  createdAt   DateTime     @default(now())
+
+  reads ActivityRead[]
+
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([type, createdAt])
+}
+
+model ActivityRead {
+  activityId String
+  userId     String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt     DateTime @default(now())
+
+  @@id([activityId, userId])
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([actorId, createdAt])
+  @@index([entity, entityId])
+  @@index([action])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+// ───────────────────────── Undangan grup, laporan, geofence ─────────────────────────
+
+/// Tautan undangan grup. Token mentah hanya ditampilkan SEKALI saat dibuat; yang disimpan hanya hash-nya.
+model GroupInvite {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdById    String
+  createdBy      User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  tokenHash      String       @unique
+  expiresAt      DateTime?
+  maxUses        Int?
+  uses           Int          @default(0)
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, revokedAt])
+}
+
+/// Laporan penyalahgunaan. Target disimpan sebagai id polos + snapshot bukti (isi pesan saat dilaporkan),
+/// sehingga laporan tetap utuh walau pesan diedit/dihapus atau akun dihapus.
+model Report {
+  id           String       @id @default(cuid())
+  reporterId   String
+  reporter     User         @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType   ReportTarget
+  targetId     String
+  reason       ReportReason
+  details      String?
+  snapshot     Json?
+  status       ReportStatus @default(OPEN)
+  resolution   String?
+  resolvedById String?
+  resolvedBy   User?        @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([targetType, targetId])
+  @@index([reporterId, createdAt])
+}
+
+/// Geofence tambahan per sesi tracking (selain tujuan utama): gudang, titik transit, area terlarang, dst.
+model TrackingGeofence {
+  id            String          @id @default(cuid())
+  sessionId     String
+  session       TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  name          String
+  lat           Float
+  lng           Float
+  radiusM       Int
+  notifyOnEnter Boolean         @default(true)
+  notifyOnExit  Boolean         @default(false)
+  inside        Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+
+  @@index([sessionId])
+}

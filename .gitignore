@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+.env*.local
+.DS_Store
+backend/dist
+backend/node_modules
+backend/.env
+.env
+nginx/certs/*.pem
+nginx/certs/*.key

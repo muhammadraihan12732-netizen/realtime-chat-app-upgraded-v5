@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f4f5fb;
+  --card: #ffffff;
+  --border: #eceef6;
+  --text: #14142b;
+  --muted: #6b7090;
+  --glass: rgba(255, 255, 255, 0.74);
+  --grid-line: rgba(99, 102, 241, 0.09);
+}
+
+html.dark {
+  --bg: #0d0d1f;
+  --card: #16162d;
+  --border: #26264a;
+  --text: #ececf8;
+  --muted: #9a9cc0;
+  --glass: rgba(22, 22, 45, 0.72);
+  --grid-line: rgba(165, 180, 252, 0.07);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border bg-[var(--card)] shadow-card;
+    border-color: var(--border);
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-700 active:scale-[0.98];
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition hover:bg-brand-50 dark:hover:bg-white/5;
+    border-color: var(--border);
+  }
+  .input {
+    @apply w-full rounded-xl border bg-transparent px-4 py-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20;
+    border-color: var(--border);
+  }
+}
+
+/* ── Beranda: parallax & animasi scroll ── */
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.grid-bg {
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+@keyframes dashFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+.dash-flow {
+  stroke-dasharray: 6 8;
+  animation: dashFlow 1.2s linear infinite;
+}
+
+.chat-pattern {
+  background-image: radial-gradient(rgba(99, 102, 241, 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.leaflet-container {
+  font-family: inherit;
+  border-radius: 1rem;
+}
+
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 160, 0.3);
+  border-radius: 999px;
+}
+
+/* Hormati preferensi "Reduce motion": matikan animasi CSS (framer-motion ditangani MotionConfig). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-bounceDot,
+  .animate-pulseRing,
+  .animate-shimmer,
+  .animate-float,
+  .animate-cue,
+  .dash-flow {
+    animation: none !important;
+  }
+}

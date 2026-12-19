@@ -1,0 +1,87 @@
+/* Additive experience layer — namespaced to avoid changing legacy component contracts. */
+:root {
+  --rt-ease: cubic-bezier(.2,.75,.25,1);
+  --rt-focus: rgba(99,102,241,.42);
+}
+html { scroll-behavior: smooth; }
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 3px solid var(--rt-focus);
+  outline-offset: 3px;
+}
+:where(button, a, [role="button"]) {
+  -webkit-tap-highlight-color: transparent;
+}
+.rt-scroll-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  height: 3px;
+  pointer-events: none;
+  background: transparent;
+}
+.rt-scroll-progress > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg,#6366f1,#22d3ee,#a78bfa);
+  box-shadow: 0 0 12px rgba(99,102,241,.42);
+}
+.rt-theme-control {
+  position: fixed;
+  z-index: 70;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--glass);
+  color: var(--text);
+  box-shadow: 0 12px 36px rgba(20,20,43,.14);
+  backdrop-filter: blur(16px);
+}
+.rt-theme-control button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  transition: color .2s var(--rt-ease), background .2s var(--rt-ease), transform .2s var(--rt-ease);
+}
+.rt-theme-control button:hover { transform: translateY(-2px); color: var(--text); }
+.rt-theme-control button.is-active { color: white; background: #4f46e5; }
+.rt-back-top {
+  position: fixed;
+  z-index: 69;
+  right: 20px;
+  bottom: 76px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  color: var(--text);
+  background: var(--glass);
+  box-shadow: 0 10px 30px rgba(20,20,43,.14);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px) scale(.94);
+  transition: opacity .22s var(--rt-ease), transform .22s var(--rt-ease);
+}
+.rt-back-top.is-visible { opacity: 1; pointer-events: auto; transform: translateY(0) scale(1); }
+@media (max-width: 640px) {
+  .rt-theme-control { right: 12px; bottom: 12px; }
+  .rt-theme-control button { width: 42px; height: 42px; }
+  .rt-back-top { right: 16px; bottom: 70px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .rt-theme-control button, .rt-back-top { transition: none !important; }
+}
